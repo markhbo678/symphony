@@ -98,8 +98,11 @@ defmodule SymphonyElixir.CoreTest do
 
     tracker = Map.get(config, "tracker", %{})
     assert is_map(tracker)
-    assert Map.get(tracker, "kind") == "linear"
-    assert is_binary(Map.get(tracker, "project_slug"))
+    assert Map.get(tracker, "kind") == "github"
+    assert is_binary(Map.get(tracker, "owner"))
+    assert is_binary(Map.get(tracker, "repo"))
+    assert is_binary(Map.get(tracker, "project_owner"))
+    assert is_integer(Map.get(tracker, "project_number"))
     assert is_list(Map.get(tracker, "active_states"))
     assert is_list(Map.get(tracker, "terminal_states"))
 
@@ -147,6 +150,96 @@ defmodule SymphonyElixir.CoreTest do
     )
 
     assert Config.settings!().tracker.assignee == env_assignee
+  end
+
+  test "github validation checks required settings" do
+    write_workflow_file!(Workflow.workflow_file_path(),
+      tracker_kind: "github",
+      tracker_endpoint: nil,
+      tracker_token: nil,
+      tracker_owner: "acme",
+      tracker_repo: "symphony",
+      tracker_project_number: 7
+    )
+
+    assert {:error, :missing_github_token} = Config.validate!()
+
+    write_workflow_file!(Workflow.workflow_file_path(),
+      tracker_kind: "github",
+      tracker_endpoint: nil,
+      tracker_token: "token",
+      tracker_owner: nil,
+      tracker_repo: "symphony",
+      tracker_project_number: 7
+    )
+
+    assert {:error, :missing_github_owner} = Config.validate!()
+
+    write_workflow_file!(Workflow.workflow_file_path(),
+      tracker_kind: "github",
+      tracker_endpoint: nil,
+      tracker_token: "token",
+      tracker_owner: "acme",
+      tracker_repo: nil,
+      tracker_project_number: 7
+    )
+
+    assert {:error, :missing_github_repo} = Config.validate!()
+
+    write_workflow_file!(Workflow.workflow_file_path(),
+      tracker_kind: "github",
+      tracker_endpoint: nil,
+      tracker_token: "token",
+      tracker_owner: "acme",
+      tracker_repo: "symphony",
+      tracker_project_number: nil
+    )
+
+    assert {:error, :missing_github_project_number} = Config.validate!()
+  end
+
+  test "github settings resolve token and tracker defaults from config and env" do
+    previous_github_token = System.get_env("GITHUB_TOKEN")
+    previous_gh_token = System.get_env("GH_TOKEN")
+    previous_github_assignee = System.get_env("GITHUB_ASSIGNEE")
+
+    on_exit(fn ->
+      restore_env("GITHUB_TOKEN", previous_github_token)
+      restore_env("GH_TOKEN", previous_gh_token)
+      restore_env("GITHUB_ASSIGNEE", previous_github_assignee)
+    end)
+
+    System.delete_env("GITHUB_TOKEN")
+    System.put_env("GH_TOKEN", "gh-token")
+    System.put_env("GITHUB_ASSIGNEE", "dev-user")
+
+    write_workflow_file!(Workflow.workflow_file_path(),
+      tracker_kind: "github",
+      tracker_endpoint: nil,
+      tracker_token: nil,
+      tracker_owner: "acme",
+      tracker_repo: "symphony",
+      tracker_project_owner: nil,
+      tracker_project_number: 7,
+      tracker_status_field_name: nil,
+      tracker_priority_field_name: nil,
+      tracker_web_url: nil,
+      tracker_assignee: nil
+    )
+
+    tracker = Config.settings!().tracker
+
+    assert tracker.endpoint == "https://api.github.com/graphql"
+    assert tracker.token == "gh-token"
+    assert tracker.owner == "acme"
+    assert tracker.repo == "symphony"
+    assert tracker.project_owner == "acme"
+    assert tracker.project_number == 7
+    assert tracker.status_field_name == "Status"
+    assert tracker.priority_field_name == "Priority"
+    assert tracker.web_url == "https://github.com"
+    assert tracker.assignee == "dev-user"
+    assert :ok = Config.validate!()
   end
 
   test "workflow file path defaults to WORKFLOW.md in the current working directory when app env is unset" do
@@ -883,7 +976,7 @@ defmodule SymphonyElixir.CoreTest do
 
     prompt = PromptBuilder.build_prompt(issue)
 
-    assert prompt =~ "You are working on a Linear issue."
+    assert prompt =~ "You are working on an issue from the configured tracker."
     assert prompt =~ "Identifier: MT-777"
     assert prompt =~ "Title: Make fallback prompt useful"
     assert prompt =~ "Body:"
@@ -959,7 +1052,7 @@ defmodule SymphonyElixir.CoreTest do
 
     prompt = PromptBuilder.build_prompt(issue, attempt: 2)
 
-    assert prompt =~ "You are working on a Linear ticket `MT-616`"
+    assert prompt =~ "You are working on a GitHub issue `MT-616`"
     assert prompt =~ "Issue context:"
     assert prompt =~ "Identifier: MT-616"
     assert prompt =~ "Title: Use rich templates for WORKFLOW.md"

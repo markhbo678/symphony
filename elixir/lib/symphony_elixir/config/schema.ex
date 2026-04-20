@@ -46,9 +46,17 @@ defmodule SymphonyElixir.Config.Schema do
 
     embedded_schema do
       field(:kind, :string)
-      field(:endpoint, :string, default: "https://api.linear.app/graphql")
+      field(:endpoint, :string)
       field(:api_key, :string)
       field(:project_slug, :string)
+      field(:token, :string)
+      field(:owner, :string)
+      field(:repo, :string)
+      field(:project_owner, :string)
+      field(:project_number, :integer)
+      field(:status_field_name, :string)
+      field(:priority_field_name, :string)
+      field(:web_url, :string)
       field(:assignee, :string)
       field(:active_states, {:array, :string}, default: ["Todo", "In Progress"])
       field(:terminal_states, {:array, :string}, default: ["Closed", "Cancelled", "Canceled", "Duplicate", "Done"])
@@ -59,9 +67,26 @@ defmodule SymphonyElixir.Config.Schema do
       schema
       |> cast(
         attrs,
-        [:kind, :endpoint, :api_key, :project_slug, :assignee, :active_states, :terminal_states],
+        [
+          :kind,
+          :endpoint,
+          :api_key,
+          :project_slug,
+          :token,
+          :owner,
+          :repo,
+          :project_owner,
+          :project_number,
+          :status_field_name,
+          :priority_field_name,
+          :web_url,
+          :assignee,
+          :active_states,
+          :terminal_states
+        ],
         empty_values: []
       )
+      |> validate_number(:project_number, greater_than: 0)
     end
   end
 
@@ -366,11 +391,7 @@ defmodule SymphonyElixir.Config.Schema do
   end
 
   defp finalize_settings(settings) do
-    tracker = %{
-      settings.tracker
-      | api_key: resolve_secret_setting(settings.tracker.api_key, System.get_env("LINEAR_API_KEY")),
-        assignee: resolve_secret_setting(settings.tracker.assignee, System.get_env("LINEAR_ASSIGNEE"))
-    }
+    tracker = finalize_tracker(settings.tracker)
 
     workspace = %{
       settings.workspace
@@ -384,6 +405,35 @@ defmodule SymphonyElixir.Config.Schema do
     }
 
     %{settings | tracker: tracker, workspace: workspace, codex: codex}
+  end
+
+  defp finalize_tracker(%Tracker{} = tracker) do
+    case tracker.kind do
+      "github" ->
+        %{
+          tracker
+          | endpoint: default_string(tracker.endpoint, "https://api.github.com/graphql"),
+            token:
+              resolve_secret_setting(
+                tracker.token,
+                System.get_env("GITHUB_TOKEN") || System.get_env("GH_TOKEN")
+              ),
+            project_owner: default_string(tracker.project_owner, tracker.owner),
+            status_field_name: default_string(tracker.status_field_name, "Status"),
+            priority_field_name: default_string(tracker.priority_field_name, "Priority"),
+            web_url: default_string(tracker.web_url, "https://github.com"),
+            assignee:
+              resolve_secret_setting(tracker.assignee, System.get_env("GITHUB_ASSIGNEE"))
+        }
+
+      _ ->
+        %{
+          tracker
+          | endpoint: default_string(tracker.endpoint, "https://api.linear.app/graphql"),
+            api_key: resolve_secret_setting(tracker.api_key, System.get_env("LINEAR_API_KEY")),
+            assignee: resolve_secret_setting(tracker.assignee, System.get_env("LINEAR_ASSIGNEE"))
+        }
+    end
   end
 
   defp normalize_keys(value) when is_map(value) do
@@ -478,6 +528,12 @@ defmodule SymphonyElixir.Config.Schema do
   end
 
   defp normalize_secret_value(_value), do: nil
+
+  defp default_string(value, default) when is_binary(value) do
+    if value == "", do: default, else: value
+  end
+
+  defp default_string(_value, default), do: default
 
   defp default_turn_sandbox_policy(workspace) do
     %{
