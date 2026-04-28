@@ -422,8 +422,7 @@ defmodule SymphonyElixir.Config.Schema do
             status_field_name: default_string(tracker.status_field_name, "Status"),
             priority_field_name: default_string(tracker.priority_field_name, "Priority"),
             web_url: default_string(tracker.web_url, "https://github.com"),
-            assignee:
-              resolve_secret_setting(tracker.assignee, System.get_env("GITHUB_ASSIGNEE"))
+            assignee: resolve_secret_setting(tracker.assignee, System.get_env("GITHUB_ASSIGNEE"))
         }
 
       _ ->

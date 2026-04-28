@@ -1,12 +1,13 @@
 ---
 tracker:
   kind: github
-  owner: "openai"
-  repo: "symphony"
-  project_owner: "openai"
-  project_number: 1
+  owner: "VAAD1ST"
+  repo: "cx-mcp-server"
+  project_owner: "VAAD1ST"
+  project_number: 8
   status_field_name: "Status"
   priority_field_name: "Priority"
+  assignee: "me"
   active_states:
     - Todo
     - In Progress
@@ -19,20 +20,23 @@ tracker:
 polling:
   interval_ms: 5000
 workspace:
-  root: ~/code/symphony-workspaces
+  root: ~/workspace/projects/symphony-workspaces
 hooks:
   after_create: |
-    git clone --depth 1 https://github.com/openai/symphony .
-    if command -v mise >/dev/null 2>&1; then
-      cd elixir && mise trust && mise exec -- mix deps.get
+    git clone --depth 1 https://github.com/VAAD1ST/cx-mcp-server .
+    if [ -f .env.example ] && [ ! -f .env ]; then
+      cp .env.example .env
+    fi
+    if command -v pnpm >/dev/null 2>&1; then
+      pnpm install --frozen-lockfile
     fi
   before_remove: |
-    cd elixir && mise exec -- mix workspace.before_remove
+    true
 agent:
   max_concurrent_agents: 10
   max_turns: 20
 codex:
-  command: codex --config shell_environment_policy.inherit=all --config model_reasoning_effort=xhigh --model gpt-5.3-codex app-server
+  command: /Applications/Codex.app/Contents/Resources/codex app-server -c shell_environment_policy.inherit=all -c model_reasoning_effort=xhigh -c 'model="gpt-5.3-codex"'
   approval_policy: never
   thread_sandbox: workspace-write
   turn_sandbox_policy:

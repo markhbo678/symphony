@@ -385,8 +385,7 @@ defmodule SymphonyElixir.Codex.DynamicToolTest do
 
     assert Jason.decode!(missing_token["output"]) == %{
              "error" => %{
-               "message" =>
-                 "Symphony is missing GitHub auth. Set `tracker.token` in `WORKFLOW.md` or export `GITHUB_TOKEN` or `GH_TOKEN`."
+               "message" => "Symphony is missing GitHub auth. Set `tracker.token` in `WORKFLOW.md` or export `GITHUB_TOKEN` or `GH_TOKEN`."
              }
            }
 

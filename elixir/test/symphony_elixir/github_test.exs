@@ -78,7 +78,7 @@ defmodule SymphonyElixir.GitHubTest do
       {:ok,
        %{
          "data" => %{
-           "organizationOwner" => %{
+           "repositoryOwner" => %{
              "projectV2" => %{
                "id" => "PROJECT_1",
                "url" => "https://github.com/orgs/acme/projects/7",
@@ -135,8 +135,7 @@ defmodule SymphonyElixir.GitHubTest do
                  "pageInfo" => %{"hasNextPage" => false, "endCursor" => nil}
                }
              }
-           },
-           "userOwner" => nil
+           }
          }
        }}
     end
@@ -147,7 +146,7 @@ defmodule SymphonyElixir.GitHubTest do
     assert issue.priority == 2
 
     assert_received {:github_graphql_called, query, variables}
-    assert query =~ "projectV2"
+    assert query =~ "repositoryOwner(login: $projectOwner)"
     assert variables[:projectNumber] == 7
   end
 
@@ -172,7 +171,7 @@ defmodule SymphonyElixir.GitHubTest do
       {:ok,
        %{
          "data" => %{
-           "organizationOwner" => %{
+           "repositoryOwner" => %{
              "projectV2" => %{
                "id" => "PROJECT_1",
                "url" => "https://github.com/orgs/acme/projects/7",
@@ -189,8 +188,7 @@ defmodule SymphonyElixir.GitHubTest do
                  ]
                }
              }
-           },
-           "userOwner" => nil
+           }
          }
        }},
       {:ok,
@@ -240,7 +238,7 @@ defmodule SymphonyElixir.GitHubTest do
     assert :ok = GitHubClient.update_issue_state_for_test("ISSUE_1", "Done", graphql_fun)
 
     assert_receive {:github_graphql_called, metadata_query, %{projectNumber: 7}}
-    assert metadata_query =~ "projectV2"
+    assert metadata_query =~ "repositoryOwner(login: $projectOwner)"
 
     assert_receive {:github_graphql_called, issue_query, %{issueIds: ["ISSUE_1"]}}
     assert issue_query =~ "nodes(ids:"
@@ -252,6 +250,7 @@ defmodule SymphonyElixir.GitHubTest do
                       optionId: "OPT_DONE",
                       projectId: "PROJECT_1"
                     }}
+
     assert update_query =~ "updateProjectV2ItemFieldValue"
 
     assert_receive {:github_graphql_called, close_query, %{issueId: "ISSUE_1"}}

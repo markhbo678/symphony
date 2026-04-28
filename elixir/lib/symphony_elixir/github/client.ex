@@ -156,11 +156,13 @@ defmodule SymphonyElixir.GitHub.Client do
     $first: Int!
     $after: String
   ) {
-    organizationOwner: organization(login: $projectOwner) {
-      #{@project_items_selection}
-    }
-    userOwner: user(login: $projectOwner) {
-      #{@project_items_selection}
+    repositoryOwner(login: $projectOwner) {
+      ... on Organization {
+        #{@project_items_selection}
+      }
+      ... on User {
+        #{@project_items_selection}
+      }
     }
   }
   """
@@ -185,7 +187,6 @@ defmodule SymphonyElixir.GitHub.Client do
   @issues_by_ids_query """
   query SymphonyGitHubIssuesById(
     $issueIds: [ID!]!
-    $projectNumber: Int!
     $statusFieldName: String!
     $priorityFieldName: String!
   ) {
@@ -249,11 +250,13 @@ defmodule SymphonyElixir.GitHub.Client do
 
   @project_metadata_query """
   query SymphonyGitHubProjectMetadata($projectOwner: String!, $projectNumber: Int!) {
-    organizationOwner: organization(login: $projectOwner) {
-      #{@project_metadata_selection}
-    }
-    userOwner: user(login: $projectOwner) {
-      #{@project_metadata_selection}
+    repositoryOwner(login: $projectOwner) {
+      ... on Organization {
+        #{@project_metadata_selection}
+      }
+      ... on User {
+        #{@project_metadata_selection}
+      }
     }
   }
   """
@@ -571,7 +574,6 @@ defmodule SymphonyElixir.GitHub.Client do
              @issues_by_ids_query,
              %{
                issueIds: [issue_id],
-               projectNumber: tracker.project_number,
                statusFieldName: tracker.status_field_name,
                priorityFieldName: tracker.priority_field_name
              }
@@ -606,7 +608,6 @@ defmodule SymphonyElixir.GitHub.Client do
              @issues_by_ids_query,
              %{
                issueIds: chunk,
-               projectNumber: tracker.project_number,
                statusFieldName: tracker.status_field_name,
                priorityFieldName: tracker.priority_field_name
              }
@@ -667,7 +668,8 @@ defmodule SymphonyElixir.GitHub.Client do
 
   defp extract_project(%{"data" => data}) when is_map(data) do
     project =
-      get_in(data, ["organizationOwner", "projectV2"]) ||
+      get_in(data, ["repositoryOwner", "projectV2"]) ||
+        get_in(data, ["organizationOwner", "projectV2"]) ||
         get_in(data, ["userOwner", "projectV2"])
 
     case project do
