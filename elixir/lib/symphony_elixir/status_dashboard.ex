@@ -7,6 +7,7 @@ defmodule SymphonyElixir.StatusDashboard do
   require Logger
 
   alias SymphonyElixir.{Config, HttpServer}
+  alias SymphonyElixir.GitHub.Client, as: GitHubClient
   alias SymphonyElixir.Orchestrator
   alias SymphonyElixirWeb.ObservabilityPubSub
 
@@ -394,9 +395,9 @@ defmodule SymphonyElixir.StatusDashboard do
 
   defp format_project_link_lines do
     project_part =
-      case Config.settings!().tracker.project_slug do
-        project_slug when is_binary(project_slug) and project_slug != "" ->
-          colorize(linear_project_url(project_slug), @ansi_cyan)
+      case tracker_project_url() do
+        url when is_binary(url) ->
+          colorize(url, @ansi_cyan)
 
         _ ->
           colorize("n/a", @ansi_gray)
@@ -410,6 +411,22 @@ defmodule SymphonyElixir.StatusDashboard do
 
       _ ->
         [project_line]
+    end
+  end
+
+  defp tracker_project_url do
+    case Config.settings!().tracker.kind do
+      "github" ->
+        GitHubClient.repo_html_url()
+
+      _ ->
+        case Config.settings!().tracker.project_slug do
+          project_slug when is_binary(project_slug) and project_slug != "" ->
+            linear_project_url(project_slug)
+
+          _ ->
+            nil
+        end
     end
   end
 

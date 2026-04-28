@@ -3,7 +3,9 @@ defmodule SymphonyElixir.Codex.DynamicTool do
   Executes client-side tool calls requested by Codex app-server turns.
   """
 
-  alias SymphonyElixir.Linear.Client
+  alias SymphonyElixir.Config
+  alias SymphonyElixir.GitHub.Client, as: GitHubClient
+  alias SymphonyElixir.Linear.Client, as: LinearClient
 
   @linear_graphql_tool "linear_graphql"
   @linear_graphql_description """
@@ -25,36 +27,58 @@ defmodule SymphonyElixir.Codex.DynamicTool do
       }
     }
   }
+  @github_graphql_tool "github_graphql"
+  @github_graphql_description """
+  Execute a raw GraphQL query or mutation against GitHub using Symphony's configured auth.
+  """
+  @github_graphql_input_schema @linear_graphql_input_schema
 
   @spec execute(String.t() | nil, term(), keyword()) :: map()
   def execute(tool, arguments, opts \\ []) do
-    case tool do
-      @linear_graphql_tool ->
-        execute_linear_graphql(arguments, opts)
+    if MapSet.member?(supported_tool_names(), tool) do
+      case tool do
+        @linear_graphql_tool ->
+          execute_linear_graphql(arguments, opts)
 
-      other ->
-        failure_response(%{
-          "error" => %{
-            "message" => "Unsupported dynamic tool: #{inspect(other)}.",
-            "supportedTools" => supported_tool_names()
-          }
-        })
+        @github_graphql_tool ->
+          execute_github_graphql(arguments, opts)
+
+        other ->
+          unsupported_tool_response(other)
+      end
+    else
+      unsupported_tool_response(tool)
     end
   end
 
   @spec tool_specs() :: [map()]
   def tool_specs do
-    [
-      %{
-        "name" => @linear_graphql_tool,
-        "description" => @linear_graphql_description,
-        "inputSchema" => @linear_graphql_input_schema
-      }
-    ]
+    case Config.settings() do
+      {:ok, %{tracker: %{kind: "linear"}}} ->
+        [
+          %{
+            "name" => @linear_graphql_tool,
+            "description" => @linear_graphql_description,
+            "inputSchema" => @linear_graphql_input_schema
+          }
+        ]
+
+      {:ok, %{tracker: %{kind: "github"}}} ->
+        [
+          %{
+            "name" => @github_graphql_tool,
+            "description" => @github_graphql_description,
+            "inputSchema" => @github_graphql_input_schema
+          }
+        ]
+
+      _ ->
+        []
+    end
   end
 
   defp execute_linear_graphql(arguments, opts) do
-    linear_client = Keyword.get(opts, :linear_client, &Client.graphql/3)
+    linear_client = Keyword.get(opts, :linear_client, &LinearClient.graphql/3)
 
     with {:ok, query, variables} <- normalize_linear_graphql_arguments(arguments),
          {:ok, response} <- linear_client.(query, variables, []) do
@@ -62,6 +86,18 @@ defmodule SymphonyElixir.Codex.DynamicTool do
     else
       {:error, reason} ->
         failure_response(tool_error_payload(reason))
+    end
+  end
+
+  defp execute_github_graphql(arguments, opts) do
+    github_client = Keyword.get(opts, :github_client, &GitHubClient.graphql/3)
+
+    with {:ok, query, variables} <- normalize_linear_graphql_arguments(arguments),
+         {:ok, response} <- github_client.(query, variables, []) do
+      graphql_response(response)
+    else
+      {:error, reason} ->
+        failure_response(github_tool_error_payload(reason))
     end
   end
 
@@ -176,6 +212,14 @@ defmodule SymphonyElixir.Codex.DynamicTool do
     }
   end
 
+  defp tool_error_payload(:missing_github_token) do
+    %{
+      "error" => %{
+        "message" => "Symphony is missing GitHub auth. Set `tracker.token` in `WORKFLOW.md` or export `GITHUB_TOKEN` or `GH_TOKEN`."
+      }
+    }
+  end
+
   defp tool_error_payload({:linear_api_status, status}) do
     %{
       "error" => %{
@@ -194,6 +238,24 @@ defmodule SymphonyElixir.Codex.DynamicTool do
     }
   end
 
+  defp tool_error_payload({:github_api_status, status}) do
+    %{
+      "error" => %{
+        "message" => "GitHub GraphQL request failed with HTTP #{status}.",
+        "status" => status
+      }
+    }
+  end
+
+  defp tool_error_payload({:github_api_request, reason}) do
+    %{
+      "error" => %{
+        "message" => "GitHub GraphQL request failed before receiving a successful response.",
+        "reason" => inspect(reason)
+      }
+    }
+  end
+
   defp tool_error_payload(reason) do
     %{
       "error" => %{
@@ -204,6 +266,38 @@ defmodule SymphonyElixir.Codex.DynamicTool do
   end
 
   defp supported_tool_names do
-    Enum.map(tool_specs(), & &1["name"])
+    tool_specs()
+    |> Enum.map(& &1["name"])
+    |> MapSet.new()
+  end
+
+  defp github_tool_error_payload(reason)
+       when reason in [
+              :missing_query,
+              :invalid_arguments,
+              :invalid_variables,
+              :missing_github_token
+            ],
+       do: tool_error_payload(reason)
+
+  defp github_tool_error_payload({:github_api_status, _status} = reason), do: tool_error_payload(reason)
+  defp github_tool_error_payload({:github_api_request, _reason} = reason), do: tool_error_payload(reason)
+
+  defp github_tool_error_payload(reason) do
+    %{
+      "error" => %{
+        "message" => "GitHub GraphQL tool execution failed.",
+        "reason" => inspect(reason)
+      }
+    }
+  end
+
+  defp unsupported_tool_response(tool) do
+    failure_response(%{
+      "error" => %{
+        "message" => "Unsupported dynamic tool: #{inspect(tool)}.",
+        "supportedTools" => supported_tool_names() |> MapSet.to_list() |> Enum.sort()
+      }
+    })
   end
 end
